@@ -590,3 +590,35 @@ async function sendUpload(slug, base){
   const ok = await sendCmd(slug, 'import', {file: base, name: u.name, note}, note ? 'Sent. Claude is applying your instructions, you will get a notification.' : 'Sent. Bringing your edits into the draft.');
   if(ok){ delete S.upl[slug]; delete S.buf[bufKey(slug, 'upnote')]; render(); }
 }
+
+/* ---------- library: edit the LinkedIn version, refresh the article from Substack ---------- */
+async function libEdit(){
+  const r = S.reader; if(!r || !r.item) return;
+  const path = r.item.files.linkedin, j = await getJson(path);
+  if(!j){ toast('Could not open the file for editing'); return; }
+  delete S.buf[bufKey(r.item.slug, 'libedit')];
+  S.docs[path] = b64d(j.content);
+  r.ledit = {sha: j.sha}; render(); window.scrollTo(0, 0);
+}
+function libCancel(){ const r = S.reader; if(!r) return; delete S.buf[bufKey(r.item.slug, 'libedit')]; r.ledit = null; render(); }
+async function libSave(){
+  const r = S.reader, it = r.item, path = it.files.linkedin;
+  const text = bval(it.slug, 'libedit', S.docs[path]);
+  const put1 = async (pth, sha) => {
+    const body = {message: 'edit LinkedIn version in the library (' + it.slug + ')', content: b64e(text)}; if(sha) body.sha = sha;
+    return gh('/contents/' + enc(pth), {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  };
+  try{
+    const res = await put1(path, r.ledit.sha);
+    if(res.status === 409 || res.status === 422){ toast('This file changed somewhere else. Copy your text, tap Cancel and reopen to get the latest.', 6000); return; }
+    if(!res.ok) throw new Error('save failed ' + res.status);
+    /* keep the archived safety-net copy in step, if there is one */
+    const pub = 'published/' + it.slug + '/linkedin.md', cur = await getJson(pub);
+    if(cur) await put1(pub, cur.sha);
+    delete S.buf[bufKey(it.slug, 'libedit')]; S.docs[path] = text; r.ledit = null; toast('Saved'); render();
+  }catch(e){ toast('Could not save: ' + e.message, 4200); }
+}
+async function libRefetch(){
+  const r = S.reader; if(!r || !r.item) return;
+  if(await askConfirm('Replace the library text with what is live on Substack right now?', 'Refresh')) sendCmd(r.item.slug, 'refetch', {}, 'Sent. It takes about a minute, then tap Refresh in the app.');
+}
