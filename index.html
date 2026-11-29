@@ -127,7 +127,7 @@ code{background:var(--sky);padding:1px 6px;border-radius:6px;font-size:15px}
 <div id="dlg" class="dlg" style="display:none"><div class="dlgbox"><div id="dlgmsg"></div><div class="row" style="margin-top:16px;justify-content:flex-end"><button class="btn ghost" id="dlgno">Cancel</button><button class="btn" id="dlgok">OK</button></div></div></div>
 
 <script src="core.js"></script>
-<script src="posts.js?v=18"></script>
+<script src="posts.js?v=19"></script>
 <script>
 const LS = {get(k, d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}}, set(k, v){try{localStorage.setItem(k, JSON.stringify(v))}catch(e){}}, del(k){try{localStorage.removeItem(k)}catch(e){}}};
 const S = {conn: LS.get('dd_conn', null), tab: 'capture', loaded: false, loading: false, open: {}, err: '', stack: [], reader: null, lib: [], docs: {}, pp: {}, pending: {}, savedAt: {}, files: {}, buf: {}, pipe: null, newPost: null, pollUntil: 0};
@@ -359,7 +359,13 @@ function render(){
   let body = '';
   if(S.err) body += '<div class="card" style="border-color:var(--coral)"><b>Could not load</b><div class="muted">' + esc(S.err) + '</div><div class="row" style="margin-top:10px"><button class="btn sm" onclick="load()">Try again</button><button class="btn sm ghost" onclick="disconnect()">Reconnect this phone</button></div></div>';
   body += S.reader ? vReader() : ({capture: vCapture, short: () => vPosts('short'), long: () => vPosts('long'), library: vLibrary}[S.tab] || vCapture)();
+  /* keep the box being typed in: remember focus, cursor and scroll, put them back after the rebuild */
+  const ae = document.activeElement, fk = (ae && main.contains(ae) && /^(TEXTAREA|INPUT)$/.test(ae.tagName)) ? {buf: ae.dataset.buf || '', id: ae.id || '', s: ae.selectionStart, e: ae.selectionEnd, top: ae.scrollTop, y: window.scrollY} : null;
   main.innerHTML = body;
+  if(fk){
+    const el = (fk.buf && [...main.querySelectorAll('[data-buf]')].find(x => x.dataset.buf === fk.buf)) || (fk.id && document.getElementById(fk.id));
+    if(el){ el.focus({preventScroll: true}); try{ el.setSelectionRange(fk.s, fk.e); }catch(e){} el.scrollTop = fk.top; window.scrollTo(0, fk.y); }
+  }
   const bd = k => (S.pipe && needsYou(k) ? '<span class="badge">' + needsYou(k) + '</span>' : '');
   nav.innerHTML = [['capture','&#9998;','Capture'],['short','&#9733;','Short Posts'],['long','&#9873;','Long Posts'],['library','&#9776;','Library']].map(([k,ic,l]) =>
     '<button class="' + (activeTab() === k ? 'on' : '') + '" data-tab="' + k + '"><span class="ic">' + ic + '</span>' + l + (k === 'short' ? bd('short') : k === 'long' ? bd('long') : '') + '</button>').join('');
@@ -369,6 +375,7 @@ function render(){
   }
   main.querySelectorAll('textarea[data-buf],input[data-buf]').forEach(el => { const k = el.dataset.buf; el.value = S.buf[k] !== undefined ? S.buf[k] : (el.dataset.init || ''); el.oninput = () => { S.buf[k] = el.value; refreshCounters(main); }; });
   refreshCounters(main);
+  if(fk){ const el = (fk.buf && [...main.querySelectorAll('[data-buf]')].find(x => x.dataset.buf === fk.buf)) || (fk.id && document.getElementById(fk.id)); if(el){ el.focus({preventScroll: true}); try{ el.setSelectionRange(fk.s, fk.e); }catch(e){} el.scrollTop = fk.top; window.scrollTo(0, fk.y); } }
   bindPostCards(main);
   main.querySelectorAll('[data-lib]').forEach(b => b.onclick = () => { const it = sortedLib()[+b.dataset.lib]; openReader({type: 'long', item: it, mode: it.files.linkedin ? 'linkedin' : 'article'}); });
   main.querySelectorAll('[data-copytext]').forEach(b => b.onclick = () => {
@@ -390,7 +397,7 @@ $('refresh').onclick = () => load();
 $('mascot').onclick = () => { if(S.conn) disconnect(); };
 /* Self-update. APP_V must match the shell-vN number in sw.js, both are bumped together on every release.
    If the server has a newer release than the one running, reload so a phone never keeps an old copy. */
-const APP_V = 18;
+const APP_V = 19;
 async function checkUpdate(){
   try{
     const t = await (await fetch('sw.js?x=' + Date.now(), {cache: 'no-store'})).text();
