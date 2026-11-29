@@ -127,7 +127,7 @@ code{background:var(--sky);padding:1px 6px;border-radius:6px;font-size:15px}
 <div id="dlg" class="dlg" style="display:none"><div class="dlgbox"><div id="dlgmsg"></div><div class="row" style="margin-top:16px;justify-content:flex-end"><button class="btn ghost" id="dlgno">Cancel</button><button class="btn" id="dlgok">OK</button></div></div></div>
 
 <script src="core.js"></script>
-<script src="posts.js?v=19"></script>
+<script src="posts.js?v=20"></script>
 <script>
 const LS = {get(k, d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}}, set(k, v){try{localStorage.setItem(k, JSON.stringify(v))}catch(e){}}, del(k){try{localStorage.removeItem(k)}catch(e){}}};
 const S = {conn: LS.get('dd_conn', null), tab: 'capture', loaded: false, loading: false, open: {}, err: '', stack: [], reader: null, lib: [], docs: {}, pp: {}, pending: {}, savedAt: {}, files: {}, buf: {}, pipe: null, newPost: null, pollUntil: 0};
@@ -273,6 +273,58 @@ function mdHtml(t){
   }).join('');
 }
 
+/* ---------- Substack-ready copy: real rich text, so headings, bold and paragraphs survive the paste ---------- */
+function substackParts(t){
+  const inl = x => esc(x).replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2">$1</a>').replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/(^|[^*])\*([^*\n]+?)\*/g, '$1<em>$2</em>').replace(/~~(.+?)~~/g, '<s>$1</s>');
+  const bare = x => x.replace(/\*\*(.+?)\*\*/g, '$1').replace(/(^|[^*])\*([^*\n]+?)\*/g, '$1$2').replace(/~~(.+?)~~/g, '$1');
+  let title = '', subtitle = '', mode = '', html = [], plain = [], ph = 0;
+  String(t || '').replace(/\r/g, '').split(/\n\s*\n/).forEach(b => {
+    let lines = b.split('\n').map(l => l.replace(/\s+$/, '')).filter(l => l.trim() !== '');
+    if(!lines.length) return;
+    if(/^>>/.test(lines[0])){
+      const lab = lines[0].replace(/^>>\s*/, '').toLowerCase();
+      mode = /^headline/.test(lab) ? 'title' : /^subheading/.test(lab) ? 'sub' : /^note/.test(lab) ? 'note' : '';
+      lines = lines.slice(1); if(!lines.length) return;
+    }
+    if(mode === 'note'){ mode = ''; return; }
+    const txt = lines.join(' ').trim();
+    if(mode === 'title'){ title = bare(txt.replace(/^#+\s*/, '')); mode = ''; return; }
+    if(mode === 'sub'){ subtitle = bare(txt); mode = ''; return; }
+    if(/^-{3,}$/.test(lines[0].trim())){ html.push('<hr>'); plain.push('---'); return; }
+    const h = lines[0].match(/^(#{1,3})\s+(.*)$/);
+    if(h){
+      const lvl = h[1].length === 3 ? 3 : 2;   /* Substack: Heading (h2) and Subheading (h3) */
+      html.push('<h' + lvl + '>' + inl(h[2].trim()) + '</h' + lvl + '>'); plain.push(bare(h[2].trim()));
+      lines = lines.slice(1); if(!lines.length) return;
+    }
+    if(lines.every(l => /^\s*[-*]\s+/.test(l))){ html.push('<ul>' + lines.map(l => '<li>' + inl(l.replace(/^\s*[-*]\s+/, '')) + '</li>').join('') + '</ul>'); plain.push(lines.map(l => '- ' + bare(l.replace(/^\s*[-*]\s+/, ''))).join('\n')); return; }
+    if(lines.every(l => /^\s*\d+\.\s+/.test(l))){ html.push('<ol>' + lines.map(l => '<li>' + inl(l.replace(/^\s*\d+\.\s+/, '')) + '</li>').join('') + '</ol>'); plain.push(lines.map((l, i) => (i + 1) + '. ' + bare(l.replace(/^\s*\d+\.\s+/, ''))).join('\n')); return; }
+    const body = lines.join(' ').trim();
+    if(/\[PLACEHOLDER/i.test(body)) ph++;
+    html.push('<p>' + inl(body) + '</p>'); plain.push(bare(body));
+  });
+  return {title, subtitle, html: html.join(''), plain: plain.join('\n\n'), placeholders: ph};
+}
+async function copyRich(html, plain, msg){
+  try{
+    if(!(window.ClipboardItem && navigator.clipboard && navigator.clipboard.write)) throw new Error('no rich clipboard');
+    await navigator.clipboard.write([new ClipboardItem({'text/html': new Blob([html], {type: 'text/html'}), 'text/plain': new Blob([plain], {type: 'text/plain'})})]);
+  }catch(e){
+    /* older browsers: select a rendered copy of the HTML and use the copy command, which also carries formatting */
+    const box = document.createElement('div'); box.contentEditable = 'true'; box.innerHTML = html;
+    box.style.cssText = 'position:fixed;left:-9999px;top:0;white-space:normal'; document.body.appendChild(box);
+    const r = document.createRange(); r.selectNodeContents(box); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    let ok = false; try{ ok = document.execCommand('copy'); }catch(_){}
+    sel.removeAllRanges(); box.remove();
+    if(!ok){ await copy(plain); return; }
+  }
+  toast(msg || 'Copied with formatting', 3000);
+}
+async function copyArticle(md){
+  const p = substackParts(md);
+  await copyRich(p.html, p.plain, p.placeholders ? 'Copied. ' + p.placeholders + ' [PLACEHOLDER] still in the text, fix before publishing' : 'Copied with formatting. Paste into the Substack body.');
+}
+
 /* ---------- views ---------- */
 const snip = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '...' : s; };
 
@@ -380,7 +432,7 @@ function render(){
   main.querySelectorAll('[data-lib]').forEach(b => b.onclick = () => { const it = sortedLib()[+b.dataset.lib]; openReader({type: 'long', item: it, mode: it.files.linkedin ? 'linkedin' : 'article'}); });
   main.querySelectorAll('[data-copytext]').forEach(b => b.onclick = () => {
     const r = S.reader; if(!r || !r.item) return;
-    const t = S.docs[r.mode === 'article' ? r.item.files.article : r.item.files.linkedin]; if(t) copy(t);
+    const t = S.docs[r.mode === 'article' ? r.item.files.article : r.item.files.linkedin]; if(t){ if(r.mode === 'article' && r.item.track !== 'Short post') copyArticle(t); else copy(t); }
   });
 }
 
@@ -397,7 +449,7 @@ $('refresh').onclick = () => load();
 $('mascot').onclick = () => { if(S.conn) disconnect(); };
 /* Self-update. APP_V must match the shell-vN number in sw.js, both are bumped together on every release.
    If the server has a newer release than the one running, reload so a phone never keeps an old copy. */
-const APP_V = 19;
+const APP_V = 20;
 async function checkUpdate(){
   try{
     const t = await (await fetch('sw.js?x=' + Date.now(), {cache: 'no-store'})).text();

@@ -434,9 +434,10 @@ function waitingPanel(p, step, q){
       '<div style="margin-top:12px"><button class="btn" onclick="completeStep(\'' + q + '\',{},\'Marked as posted. Adding it to your coverage list.\')">I posted it</button></div>';
   }
   if(step.id === 'ship'){
-    const copies = [['draft.md', 'Copy article'], ['linkedin.md', 'Copy LinkedIn'], ['geo-package.md', 'Copy SEO package'], ['image-prompt.md', 'Copy image prompt']].filter(c => (S.files[slug] || {src: new Set()}).src.has(c[0]));
+    const copies = [['draft.md', 'Copy article (formatted)'], ['linkedin.md', 'Copy LinkedIn'], ['geo-package.md', 'Copy SEO package'], ['image-prompt.md', 'Copy image prompt']].filter(c => (S.files[slug] || {src: new Set()}).src.has(c[0]));
     return '<p>Publish on Substack and LinkedIn yourself. Use these to copy things across, then paste the live Substack link below.</p><div class="row">' +
       copies.map(c => '<button class="btn sm ghost" onclick="copyFile(\'' + q + '\',\'' + esc(c[0]) + '\')">' + esc(c[1]) + '</button>').join('') + '</div>' +
+      ((S.files[slug] || {src: new Set()}).src.has('draft.md') ? '<div class="row" style="margin-top:8px"><button class="btn sm ghost" onclick="copyFile(\'' + q + '\',\'draft.md\',\'title\')">Copy title</button><button class="btn sm ghost" onclick="copyFile(\'' + q + '\',\'draft.md\',\'subtitle\')">Copy subtitle</button></div><p class="muted" style="margin:6px 0 0">In Substack, paste the title and subtitle into their own fields, then paste the article into the body. Headings, bold, italics, lists and paragraphs carry over.</p>' : '') +
       '<label>Live Substack link</label><input data-buf="' + esc(bufKey(slug, 'url')) + '" data-init="" placeholder="https://mydraftsfolder.substack.com/p/..." autocapitalize="none" autocorrect="off">' +
       '<div style="margin-top:10px"><button class="btn" onclick="shipIt(\'' + q + '\')">I published it, archive it</button></div>';
   }
@@ -503,7 +504,15 @@ async function confirmRedoDraft(slug){
   if(await askConfirm('This replaces the current draft, including any edits you made. Continue?', 'Replace it')) redoStep(slug, 'draft', 'Sent. Claude is redrafting.');
 }
 async function confirmImage(slug){ const n = noteOf(slug); delete S.buf[bufKey(slug, 'note')]; await completeStep(slug, {note: n}, 'Concept confirmed. Claude is writing the prompt.'); }
-async function copyFile(slug, f){ const path = 'drafts/' + slug + '/_source/' + f; await ensureDoc(path, false); const t = S.docs[path]; if(t) copy(t); else toast('Still loading, tap again'); }
+async function copyFile(slug, f, part){
+  const path = 'drafts/' + slug + '/_source/' + f; await ensureDoc(path, false); const t = S.docs[path];
+  if(!t){ toast('Still loading, tap again'); return; }
+  if(f === 'draft.md'){
+    if(part === 'title' || part === 'subtitle'){ const v = substackParts(t)[part]; if(v) copy(v); else toast('No ' + part + ' found in the draft'); return; }
+    return copyArticle(t);
+  }
+  copy(t);
+}
 async function shipIt(slug){
   const url = (S.buf[bufKey(slug, 'url')] || '').trim();
   if(!/^https?:\/\//.test(url)){ toast('Paste the live Substack link first'); return; }
