@@ -278,12 +278,42 @@ function panelBody(p, st, info){
 }
 
 function laptopCard(p, base){
-  const q = esc(p.slug), f = S.files[p.slug] || {docx: new Set()}, has = f.docx.has(base + '.docx');
+  const q = esc(p.slug), f = S.files[p.slug] || {docx: new Set()}, has = f.docx.has(base + '.docx'), u = (S.upl || {})[p.slug];
+  let up = '';
+  if(u && u.base === base){
+    if(u.state === 'uploading') up = '<div class="q"><b>Uploading ' + esc(u.name) + '...</b></div>';
+    else if(u.state === 'error') up = '<div class="q"><b>Upload failed</b><br>' + esc(u.msg) + '</div>';
+    else up = '<div class="q" style="background:#D9F2E3"><b>&#10003; Uploaded: ' + esc(u.name) + '</b><div class="muted">Next, add any instructions below (or leave it blank), then send it to Claude.</div></div>' +
+      '<label>Additional instructions to further edit the article (optional)</label>' + ta(p.slug, 'upnote', '', 'For example, tighten the ending, cut the second section, make the opening punchier') +
+      '<div class="row" style="margin-top:8px"><button class="btn" onclick="sendUpload(\'' + q + '\',\'' + base + '\')">Send to Claude</button><button class="btn sm ghost" onclick="clearUpload(\'' + q + '\')">Choose a different file</button></div>' +
+      '<p class="muted" style="margin:6px 0 0">Claude brings your file in, applies your instructions if you gave any, and hands the article back here for one final check before you continue.</p>';
+  }
   return '<div class="card"><b>Prefer the laptop?</b><p class="muted" style="margin:6px 0">Open this app in your laptop browser and tap Edit, it gives you a big editor. Or work in Word, which is optional.</p>' +
     '<div class="row"><button class="btn sm ghost" onclick="sendCmd(\'' + q + '\',\'export\',{file:\'' + base + '\'},\'Making the .docx, you will get a notification.\')">Send to laptop (.docx)</button>' +
-    (has ? '<button class="btn sm ghost" onclick="downloadDocx(\'' + q + '\',\'' + base + '\')">Download .docx</button><button class="btn sm ghost" onclick="$(\'upl\').click()">Upload edited .docx</button><button class="btn sm" onclick="sendCmd(\'' + q + '\',\'import\',{file:\'' + base + '\'},\'Bringing your edits into the draft.\')">Bring my edits back</button>' : '') + '</div>' +
-    '<input type="file" id="upl" accept=".docx" style="display:none" onchange="uploadDocx(\'' + q + '\',\'' + base + '\',this)">' +
+    (has ? '<button class="btn sm ghost" onclick="downloadDocx(\'' + q + '\',\'' + base + '\')">Download .docx</button>' : '') +
+    '<button class="btn sm ' + (u && u.base === base && u.state === 'ready' ? 'ghost' : '') + '" onclick="$(\'upl\').click()">Upload edited .docx</button></div>' +
+    '<input type="file" id="upl" accept=".docx" style="display:none" onchange="uploadDocx(\'' + q + '\',\'' + base + '\',this)">' + up +
     '<p class="muted" style="margin:8px 0 0">Terminal users can also edit <code>drafts/' + q + '/_source/' + base + '.md</code> and push.</p></div>';
+}
+
+/** after an uploaded edit has been brought in: what happened, and the text itself for one final check */
+function uploadResult(p, step, file){
+  const up = (p.meta || {}).upload, slug = p.slug, path = 'drafts/' + slug + '/_source/' + file;
+  if(!up || up.step !== step.id || up.file !== file) return '';
+  S.upSeen = S.upSeen || {};
+  if(S.upSeen[slug] !== up.at){   /* the engine just rewrote the file, drop any older copy and refetch */
+    S.upSeen[slug] = up.at; delete S.docs[path]; delete S.buf[bufKey(slug, 'post')];
+  }
+  ensureDoc(path, false);
+  const d = S.docs[path];
+  const head = up.note
+    ? (up.applied ? '<b>Your updated article is ready for a final check</b><div class="muted">Claude applied your instructions to ' + esc(up.name) + '.</div>'
+                  : '<b>Your file is in, but the instructions were not applied</b><div class="muted">' + esc(up.error || 'No change was made.') + '</div>')
+    : '<b>Your edited file is in the draft</b><div class="muted">' + esc(up.name) + ' has been brought in.</div>';
+  return '<div class="card" style="border:2px solid #25704A"><span class="chip posted">Final check</span><div style="margin-top:8px">' + head + '</div>' +
+    (up.note ? '<div class="tiny" style="margin-top:6px">Your instructions: ' + esc(up.note) + '</div>' : '') +
+    '<div class="doc" style="margin:10px 0">' + (d ? mdHtml(d) : '<span class="muted">Loading...</span>') + '</div>' +
+    '<p class="muted" style="margin:0">Read it through. Happy with it? Tap the continue button below. Want more changes? Upload again, or tap Edit draft here.</p></div>';
 }
 
 function editorBlock(slug, q, needFixHint){
@@ -326,6 +356,7 @@ function waitingPanel(p, step, q){
       '<div class="row" style="margin-top:10px"><button class="btn" onclick="recheck(\'' + q + '\')">Update my idea and check again</button><button class="btn ghost" onclick="completeStep(\'' + q + '\',{},\'Going ahead. Claude is researching.\')">Go ahead anyway</button></div>';
   }
   if(step.id === 'write'){
+    const ur = uploadResult(p, step, 'post.md');
     ensureDoc(src('research.md'), true); ensureDoc(src('post.md'), true);
     const rs = docOf(slug, 'research.md'), pm = docOf(slug, 'post.md');
     if(rs == null || pm == null) return '<p class="muted">Loading...</p>';
@@ -333,7 +364,7 @@ function waitingPanel(p, step, q){
     return '<p>' + esc(step.desc) + '</p>' +
       (dirs.length ? '<b>Directions from the research</b><div class="tiny" style="margin-bottom:6px">Tap Add to drop one into your draft, then put it in your own words.</div>' + dirs.map((d, i) => '<div class="var"><div>' + esc(d) + '</div><div style="margin-top:8px"><button class="btn sm sky" onclick="addDirection(\'' + q + '\',' + i + ')">Add to my draft</button></div></div>').join('') : '<p class="muted">The research has no direction list. Open the full research below.</p>') +
       '<div class="row"><button class="btn sm ghost" onclick="openFile(\'' + q + '\',\'research.md\')">Read the full research</button></div>' +
-      '<label>Your draft</label>' + ta(slug, 'post', pm, 'Write your post here, in your own words. Typed or dictated.', true) + counterFor(slug, 'post') +
+      ur + '<label>Your draft</label>' + ta(slug, 'post', pm, 'Write your post here, in your own words. Typed or dictated.', true) + counterFor(slug, 'post') +
       '<div class="row" style="margin-top:10px"><button class="btn sm ghost" onclick="saveDraft(\'' + q + '\',false)">Save</button><button class="btn" onclick="saveDraft(\'' + q + '\',true)">Save and optimize it</button></div>' +
       laptopCard(p, 'post');
   }
@@ -343,7 +374,7 @@ function waitingPanel(p, step, q){
     const d = docOf(slug, file);
     const words = d ? d.split(/\s+/).filter(Boolean).length : 0;
     return '<p>' + esc(step.desc) + '</p><div class="row"><button class="btn sm" onclick="beginEdit(\'' + q + '\',\'' + esc(file) + '\')">Edit draft here</button><button class="btn sm ghost" onclick="openFile(\'' + q + '\',\'' + esc(file) + '\')">Read it</button></div>' +
-      (d ? '<p class="muted" style="margin-top:8px">About ' + words + ' words.</p>' : '') + laptopCard(p, base) +
+      (d ? '<p class="muted" style="margin-top:8px">About ' + words + ' words.</p>' : '') + uploadResult(p, step, file) + laptopCard(p, base) +
       '<label>Want Claude to redo the whole draft? Say what to change (this replaces your edits)</label>' + ta(slug, 'note', '', 'For example, open with the story, cut the second section') +
       '<div style="margin-top:8px"><button class="btn sm ghost" onclick="confirmRedoDraft(\'' + q + '\')">Redo the draft</button></div>' +
       '<div style="margin-top:10px"><button class="btn" onclick="completeStep(\'' + q + '\',{},\'Done. Claude is learning from your changes.\')">My edit is done, continue</button></div>';
@@ -505,6 +536,8 @@ async function downloadDocx(slug, base){
 }
 async function uploadDocx(slug, base, input){
   const f = input.files && input.files[0]; if(!f) return;
+  S.upl = S.upl || {};
+  S.upl[slug] = {base, name: f.name, state: 'uploading'}; render();
   try{
     const bytes = new Uint8Array(await f.arrayBuffer()); let bin = '';
     for(let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
@@ -512,7 +545,15 @@ async function uploadDocx(slug, base, input){
     const body = {message: 'upload edited ' + base + '.docx (' + slug + ')', content: btoa(bin)}; if(cur) body.sha = cur.sha;
     const res = await gh('/contents/' + enc(path), {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
     if(!res.ok) throw new Error('upload failed ' + res.status);
-    toast('Uploaded. Tap Bring my edits back.', 4200);
-  }catch(e){ toast('Could not upload: ' + e.message, 4200); }
-  input.value = '';
+    S.upl[slug] = {base, name: f.name, state: 'ready'};
+    toast('Uploaded ' + f.name, 3200);
+  }catch(e){ S.upl[slug] = {base, name: f.name, state: 'error', msg: e.message}; }
+  input.value = ''; render();
+}
+function clearUpload(slug){ if(S.upl) delete S.upl[slug]; delete S.buf[bufKey(slug, 'upnote')]; render(); }
+async function sendUpload(slug, base){
+  const u = (S.upl || {})[slug]; if(!u || u.state !== 'ready'){ toast('Upload your .docx first'); return; }
+  const note = (S.buf[bufKey(slug, 'upnote')] || '').trim();
+  const ok = await sendCmd(slug, 'import', {file: base, name: u.name, note}, note ? 'Sent. Claude is applying your instructions, you will get a notification.' : 'Sent. Bringing your edits into the draft.');
+  if(ok){ delete S.upl[slug]; delete S.buf[bufKey(slug, 'upnote')]; render(); }
 }
