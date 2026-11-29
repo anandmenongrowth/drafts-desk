@@ -255,18 +255,27 @@ function vPost(r){
   let h = back + '<div class="card"><h2 style="margin-top:0">' + esc(snip(p.title || p.slug, 120)) + '</h2><div class="row"><span class="chip">' + esc(info.track) + '</span>' + schip(st, p) + '</div><div class="stepper">' +
     stg.map(g => '<div class="stg ' + (g.done ? 'done' : g.current ? 'cur' : '') + '"><span class="dot">' + (g.done ? '&#10003;' : g.n) + '</span>' + esc(g.label) + '</div>').join('') + '</div></div>';
   h += ideaFold(p);
-  h += '<div class="card soft"><div class="muted">Step ' + cur.n + ' of ' + stg.length + '</div><h3 style="margin:2px 0 8px">' + esc(info.cur.label) + '</h3>' + panelBody(p, st, info) + '</div>';
+  h += '<div class="card soft"><div class="muted">Step ' + cur.n + ' of ' + stg.length + '</div>' + prevBtn(p, st, info) + '<h3 style=\"margin:2px 0 8px\">' + esc(info.cur.label) + '</h3>' + panelBody(p, st, info) + '</div>';
+  h += backCard(p, st, info);
   const f = S.files[p.slug], arts = S.pipe.artifacts.filter(a => f && f.src.has(a.file));
   if(arts.length) h += '<div class="card"><b>Files</b><div class="row" style="margin-top:8px">' + arts.map(a => '<button class="btn sm ghost" onclick="openFile(\'' + esc(p.slug) + '\',\'' + esc(a.file) + '\')">' + esc(a.label) + '</button>').join('') + '</div></div>';
   const lg = (p.log || []).slice(-6).reverse();
   if(lg.length) h += '<div class="card"><b>Activity</b>' + lg.map(l => '<div class="item"><div class="tx">' + esc((S.pipe.tracks[p.track].steps.find(s => s.id === l.step) || {label: l.step}).label) + ' &middot; ' + esc(l.event) + '</div><span class="muted">' + esc(DD.relTime(l.ts)) + '</span></div>').join('') + '</div>';
-  h += backCard(p, st, info);
   if(p.state !== 'done'){
     h += '<div class="row" style="margin:6px 0 20px">' + (p.track === 'short' ? '<button class="btn sm ghost" onclick="longFromPost(\'' + esc(p.slug) + '\')">Turn into a long post</button>' : '') + '<button class="btn sm ghost" onclick="confirmDelete(\'' + esc(p.slug) + '\')">Delete this post</button></div>';
   }
   return h;
 }
 
+function prevBtn(p, st, info){
+  if(!['waiting', 'ready', 'error'].includes(st)) return '';
+  const k = info.ss.findIndex(x => x.id === p.step); if(k < 1) return '';
+  const pv = info.ss[k - 1];
+  return '<div style="float:right"><button class="btn sm ghost" onclick="goBackTo(\'' + esc(p.slug) + '\',\'' + esc(pv.id) + '\',\'' + esc(pv.label) + '\')">&larr; Previous step</button></div>';
+}
+async function goBackTo(slug, id, label){
+  if(await askConfirm('Go back to "' + label + '"? Your files are kept. The steps after it will need to be run again.', 'Go back')) sendCmd(slug, 'back', {step: id}, 'Sent. Taking the post back.');
+}
 /** go back to an earlier step: files stay, later steps are marked not done and run again from there */
 function backCard(p, st, info){
   if(!['waiting', 'ready', 'error'].includes(st)) return '';
