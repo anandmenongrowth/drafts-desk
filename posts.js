@@ -260,10 +260,25 @@ function vPost(r){
   if(arts.length) h += '<div class="card"><b>Files</b><div class="row" style="margin-top:8px">' + arts.map(a => '<button class="btn sm ghost" onclick="openFile(\'' + esc(p.slug) + '\',\'' + esc(a.file) + '\')">' + esc(a.label) + '</button>').join('') + '</div></div>';
   const lg = (p.log || []).slice(-6).reverse();
   if(lg.length) h += '<div class="card"><b>Activity</b>' + lg.map(l => '<div class="item"><div class="tx">' + esc((S.pipe.tracks[p.track].steps.find(s => s.id === l.step) || {label: l.step}).label) + ' &middot; ' + esc(l.event) + '</div><span class="muted">' + esc(DD.relTime(l.ts)) + '</span></div>').join('') + '</div>';
+  h += backCard(p, st, info);
   if(p.state !== 'done'){
     h += '<div class="row" style="margin:6px 0 20px">' + (p.track === 'short' ? '<button class="btn sm ghost" onclick="longFromPost(\'' + esc(p.slug) + '\')">Turn into a long post</button>' : '') + '<button class="btn sm ghost" onclick="confirmDelete(\'' + esc(p.slug) + '\')">Delete this post</button></div>';
   }
   return h;
+}
+
+/** go back to an earlier step: files stay, later steps are marked not done and run again from there */
+function backCard(p, st, info){
+  if(!['waiting', 'ready', 'error'].includes(st)) return '';
+  const ids = info.ss.map(x => x.id), k = ids.indexOf(p.step); if(k < 1) return '';
+  const opts = info.ss.slice(0, k).map(x => '<option value="' + esc(x.id) + '">' + x.n + '. ' + esc(x.label) + '</option>').join('');
+  return '<div class="card"><b>Need to redo an earlier step?</b><p class="muted" style="margin:6px 0">Take this post back to an earlier step. Everything written so far is kept, and the steps after it run again from there.</p>' +
+    '<div class="row"><select id="backsel" style="flex:1;min-width:0;padding:10px;border-radius:10px">' + opts + '</select><button class="btn sm ghost" onclick="goBack(\'' + esc(p.slug) + '\')">Go back</button></div></div>';
+}
+async function goBack(slug){
+  const sel = $('backsel'); if(!sel) return;
+  const label = sel.options[sel.selectedIndex].text;
+  if(await askConfirm('Go back to "' + label + '"? Your files are kept. The steps after it will need to be run again.', 'Go back')) sendCmd(slug, 'back', {step: sel.value}, 'Sent. Taking the post back.');
 }
 
 function panelBody(p, st, info){
