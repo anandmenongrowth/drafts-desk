@@ -174,9 +174,10 @@ async function startShort(){
   if(Object.values(S.pending).some(x => x.u === 'new' && x.title === title)){ toast('That idea is already being started'); return; }
   let slug = DD.slugify(title), k = 2;
   while(S.pp[slug] || S.pending[slug]) slug = DD.slugify(title) + '-' + (k++);
-  const bo = $('buildon') ? $('buildon').value : 'none';
-  const ok = await sendCmd(slug, 'start', {track: 'short', title, seed: text, build_on: bo === 'none' ? '' : bo}, 'Started. Claude is checking, researching and drafting.');
-  if(ok){ ta_.value = ''; LS.del('dd_draft'); go('short'); }
+  const bo = $('buildon') ? $('buildon').value : 'none', rs = (S.buf['new|rsch'] || '').trim();
+  const seed = text + (rs ? '\n\nPlease research: ' + rs : '');
+  const ok = await sendCmd(slug, 'start', {track: 'short', title, seed, thought: text, build_on: bo === 'none' ? '' : bo}, 'Started. Claude is checking and researching, then you pick the pointers.');
+  if(ok){ ta_.value = ''; delete S.buf['new|rsch']; LS.del('dd_draft'); go('short'); }
 }
 function openNew(){ S.newPost = S.newPost || {track: 'business', mode: 'scout', fromIdea: null}; go('long'); }
 function longFromPost(slug){
@@ -379,18 +380,32 @@ function waitingPanel(p, step, q){
       '<label>Your idea (edit it, then check again)</label>' + ta(slug, 'bullets', bl, 'Your idea', true) +
       '<div class="row" style="margin-top:10px"><button class="btn" onclick="recheck(\'' + q + '\')">Update my idea and check again</button><button class="btn ghost" onclick="completeStep(\'' + q + '\',{},\'Going ahead. Claude is researching.\')">Go ahead anyway</button></div>';
   }
+  if(step.id === 'select'){
+    ensureDoc(src('research.md'), true);
+    const rs = docOf(slug, 'research.md');
+    if(rs == null) return '<p class="muted">Loading...</p>';
+    const dirs = DD.parseDirections(rs), sel = (S.pick = S.pick || {})[slug] || [];
+    return '<p>' + esc(step.desc) + '</p>' +
+      (dirs.length ? dirs.map((d, i) => '<div class="var pick ' + (sel.includes(i) ? 'on' : '') + '" onclick="togglePick(\'' + q + '\',' + i + ')"><span class="tick">' + (sel.includes(i) ? '&#10003;' : '') + '</span><div>' + esc(d) + '</div></div>').join('') : '<p class="muted">The research has no pointer list. Open the full research, or continue to write from your idea alone.</p>') +
+      '<div class="row"><button class="btn sm ghost" onclick="openFile(\'' + q + '\',\'research.md\')">Read the full research</button></div>' +
+      '<label>Anything else to steer the first cut? (optional)</label>' + ta(slug, 'note', '', 'For example, keep it under 150 words, end on a question') +
+      '<div style="margin-top:12px"><button class="btn" onclick="sendPicks(\'' + q + '\')">Write my first cut' + (sel.length ? ' (' + sel.length + ' picked)' : '') + '</button></div>' +
+      '<div class="tiny" style="margin-top:6px">Claude writes it from your thought and only the pointers you ticked. You edit it next.</div>';
+  }
   if(step.id === 'write'){
     const ur = uploadResult(p, step, 'post.md');
-    ensureDoc(src('research.md'), true); ensureDoc(src('post.md'), true);
-    const rs = docOf(slug, 'research.md'), pm = docOf(slug, 'post.md');
-    if(rs == null || pm == null) return '<p class="muted">Loading...</p>';
-    const dirs = DD.parseDirections(rs);
+    ensureDoc(src('picks.md'), true); ensureDoc(src('post.md'), true);
+    const pk = docOf(slug, 'picks.md'), pm = docOf(slug, 'post.md');
+    if(pm == null) return '<p class="muted">Loading...</p>';
+    const fk = 'picks|' + slug;
     return '<p>' + esc(step.desc) + '</p>' +
-      (dirs.length ? '<b>Directions from the research</b><div class="tiny" style="margin-bottom:6px">Tap Add to drop one into your draft, then put it in your own words.</div>' + dirs.map((d, i) => '<div class="var"><div>' + esc(d) + '</div><div style="margin-top:8px"><button class="btn sm sky" onclick="addDirection(\'' + q + '\',' + i + ')">Add to my draft</button></div></div>').join('') : '<p class="muted">The research has no direction list. Open the full research below.</p>') +
-      '<div class="row"><button class="btn sm ghost" onclick="openFile(\'' + q + '\',\'research.md\')">Read the full research</button></div>' +
-      ur + '<label>Your draft</label>' + ta(slug, 'post', pm, 'Write your post here, in your own words. Typed or dictated.', true) + counterFor(slug, 'post') +
+      (pk ? '<div class="card fold ' + (S.open[fk] ? 'open' : '') + '" onclick="toggle(\'' + esc(fk) + '\')"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><b>Pointers you picked</b><span class="tiny">' + (S.open[fk] ? 'tap to collapse' : 'tap to see') + '</span></div><div class="more">' + esc(pk.replace(/^#.*\n+/gm, '').trim()) + '</div></div>' : '') +
+      ur + '<label>Your draft</label>' + ta(slug, 'post', pm, 'Your post, in your own words. Typed or dictated.', true) + counterFor(slug, 'post') +
       '<div class="row" style="margin-top:10px"><button class="btn sm ghost" onclick="saveDraft(\'' + q + '\',false)">Save</button><button class="btn" onclick="saveDraft(\'' + q + '\',true)">Save and optimize it</button></div>' +
-      laptopCard(p, 'post');
+      '<div class="row" style="margin-top:8px"><button class="btn sm ghost" onclick="openFile(\'' + q + '\',\'research.md\')">Read the full research</button></div>' +
+      laptopCard(p, 'post') +
+      '<label>Want Claude to rework it? Say what to change (it starts from your current text)</label>' + ta(slug, 'note', '', 'For example, shorter, open with the story, use the Microsoft number') +
+      '<div style="margin-top:8px"><button class="btn sm ghost" onclick="confirmRedoCut(\'' + q + '\')">Rework the draft</button></div>';
   }
   if(step.id === 'rewrite'){
     const file = step.file || 'draft.md', base = file.replace(/\.md$/, '');
@@ -420,18 +435,26 @@ function waitingPanel(p, step, q){
       '<div style="margin-top:12px"><button class="btn" onclick="completeStep(\'' + q + '\')">Checklist done, continue</button></div>';
   }
   if(step.id === 'ship' && p.track === 'short'){
-    ['final.md', 'post.md', 'optimize-notes.md'].forEach(f => ensureDoc(src(f), true));
-    const fin = docOf(slug, 'final.md'), mine = docOf(slug, 'post.md'), notes = docOf(slug, 'optimize-notes.md');
+    ['final.md', 'post.md', 'optimize-notes.md', 'review.md'].forEach(f => ensureDoc(src(f), true));
+    const fin = docOf(slug, 'final.md'), mine = docOf(slug, 'post.md'), notes = docOf(slug, 'optimize-notes.md'), rv = docOf(slug, 'review.md');
     if(fin == null || mine == null) return '<p class="muted">Loading...</p>';
-    const fk = 'mine|' + slug;
-    return '<p>Your optimized post. Copy it to LinkedIn and Substack Notes, then tap that you posted it.</p>' +
-      '<div class="var"><div class="t">' + esc(fin) + '</div><div style="margin:6px 0">' + counterHtml(fin) + '</div><div class="row"><button class="btn sm" onclick="copyFile(\'' + q + '\',\'final.md\')">Copy</button><button class="btn sm ghost" onclick="beginEdit(\'' + q + '\',\'final.md\')">Edit</button></div></div>' +
-      (notes ? '<b>What changed</b><div class="doc" style="margin:6px 0 12px">' + mdHtml(notes) + '</div>' : '') +
-      '<div class="card fold ' + (S.open[fk] ? 'open' : '') + '" onclick="toggle(\'' + esc(fk) + '\')"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><b>Your version</b><span class="tiny">' + (S.open[fk] ? 'tap to collapse' : 'tap to compare') + '</span></div><div class="less">' + esc(mine) + '</div><div class="more">' + esc(mine) + '<div style="margin-top:6px">' + counterHtml(mine) + '</div></div></div>' +
-      editorBlock(slug, q, 'Fix what it flags by tapping Edit, then run the editor again.') +
-      '<label>Want it optimized differently? Say what to change</label>' + ta(slug, 'note', '', 'For example, shorter, sharper opening, keep more of my wording') +
-      '<div class="row" style="margin-top:8px"><button class="btn sm ghost" onclick="redoStep(\'' + q + '\',\'optimize\',\'Sent. Claude is optimizing again.\')">Optimize again</button></div>' +
-      '<div style="margin-top:12px"><button class="btn" onclick="completeStep(\'' + q + '\',{},\'Marked as posted. Adding it to your coverage list.\')">I posted it</button></div>';
+    const small = t => { const li = DD.lengthInfo(t, S.pipe && S.pipe.limits); return li.chars.toLocaleString() + ' characters, ' + li.words + ' words'; };
+    const bul = md => '<ul style="margin:6px 0;padding-left:20px">' + String(md || '').split('\n').map(l => l.trim()).filter(Boolean).map(l => '<li style="margin:6px 0">' + esc(l.replace(/^[-*]\s+/, '')).replace(/^(Must|Your call):/, '<b>$1:</b>').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>') + '</li>').join('') + '</ul>';
+    const changed = secOf(notes, 'What changed'), acts = secOf(rv, 'Author actions'), v = DD.verdict(rv || '');
+    const nothing = acts != null && /^\s*(nothing|none)\b/i.test(acts);
+    const mk = 'more|' + slug;
+    return '<p class="muted" style="margin:0 0 4px">Your final draft and the optimized post, side by side.</p>' +
+      '<div class="cmp"><div class="col"><div class="h">Your final draft</div><div class="t">' + esc(mine) + '</div><div class="n">' + small(mine) + '</div></div>' +
+      '<div class="col opt"><div class="h">Optimized</div><div class="t">' + esc(fin) + '</div><div class="n">' + small(fin) + '</div></div></div>' +
+      '<div class="row"><button class="btn sm" onclick="copyFile(\'' + q + '\',\'final.md\')">Copy optimized</button><button class="btn sm ghost" onclick="beginEdit(\'' + q + '\',\'final.md\')">Edit optimized</button></div>' +
+      '<h3 style="margin:16px 0 4px">What changed</h3>' + (changed ? '<div class="bul">' + bul(changed) + '</div>' : notes ? '<div class="bul">' + mdHtml(notes) + '</div>' : '<p class="muted">Not available.</p>') +
+      '<h3 style="margin:16px 0 4px">Author actions' + (v ? ' <span class="chip ' + (v === 'PASS' ? 'posted' : 'warn') + '">Editor ' + esc(v) + '</span>' : '') + '</h3>' +
+      (rv == null ? '<p class="muted">The editor check is not in yet.</p>' : acts == null ? '<div class="acts"><div class="bul">' + mdHtml(rv.replace(/^\s*(verdict|length):.*\n/gim, '')) + '</div></div>'
+        : '<div class="acts ' + (nothing ? 'ok' : '') + '"><div class="bul">' + (nothing ? '<p>Nothing to do. It is ready to post.</p>' : bul(acts)) + '</div></div>') +
+      '<div class="card fold ' + (S.open[mk] ? 'open' : '') + '" onclick="toggle(\'' + esc(mk) + '\')" style="margin-top:14px"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><b>More options</b><span class="tiny">' + (S.open[mk] ? 'tap to collapse' : 'tap to open') + '</span></div></div>' +
+      (S.open[mk] ? '<div class="card soft"><label style="margin-top:0">Want it optimized differently? Say what to change</label>' + ta(slug, 'note', '', 'For example, shorter, sharper opening, keep more of my wording') +
+        '<div class="row" style="margin-top:8px"><button class="btn sm ghost" onclick="redoStep(\'' + q + '\',\'optimize\',\'Sent. Claude is optimizing again.\')">Optimize again</button><button class="btn sm ghost" onclick="redoStep(\'' + q + '\',\'editor\',\'Sent. Claude is running the editor again.\')">Run editor again</button></div></div>' : '') +
+      '<div style="margin-top:14px"><button class="btn" onclick="completeStep(\'' + q + '\',{},\'Marked as posted. Adding it to your coverage list.\')">I posted it</button></div>';
   }
   if(step.id === 'ship'){
     const copies = [['draft.md', 'Copy article (formatted)'], ['linkedin.md', 'Copy LinkedIn'], ['geo-package.md', 'Copy SEO package'], ['image-prompt.md', 'Copy image prompt']].filter(c => (S.files[slug] || {src: new Set()}).src.has(c[0]));
@@ -621,4 +644,27 @@ async function libSave(){
 async function libRefetch(){
   const r = S.reader; if(!r || !r.item) return;
   if(await askConfirm('Replace the library text with what is live on Substack right now?', 'Refresh')) sendCmd(r.item.slug, 'refetch', {}, 'Sent. It takes about a minute, then tap Refresh in the app.');
+}
+
+/* ---------- short post: pick pointers, first cut ---------- */
+function secOf(md, name){
+  if(md == null) return null;
+  const m = String(md).replace(/\r/g, '').split(/^## /m).find(b => b.toLowerCase().startsWith(name.toLowerCase()));
+  return m ? m.split('\n').slice(1).join('\n').trim() : null;
+}
+function togglePick(slug, i){
+  S.pick = S.pick || {}; const a = S.pick[slug] || (S.pick[slug] = []), k = a.indexOf(i);
+  if(k < 0) a.push(i); else a.splice(k, 1);
+  render();
+}
+async function sendPicks(slug){
+  const dirs = DD.parseDirections(docOf(slug, 'research.md') || ''), sel = ((S.pick || {})[slug] || []).slice().sort((a, b) => a - b);
+  if(!sel.length && dirs.length && !(await askConfirm('You have not ticked any pointer. Write the first cut from your own idea alone?', 'Yes, go ahead'))) return;
+  const note = noteOf(slug); delete S.buf[bufKey(slug, 'note')];
+  const ok = await sendCmd(slug, 'complete', {picks: sel.map(i => dirs[i]), note}, 'Sent. Claude is writing your first cut, you will get a notification.');
+  if(ok && S.pick) delete S.pick[slug];
+}
+async function confirmRedoCut(slug){
+  if(!noteOf(slug)){ toast('Say what to change first'); return; }
+  if(await askConfirm('Claude will rewrite the draft from your current text and your instruction. Continue?', 'Rework it')) redoStep(slug, 'firstcut', 'Sent. Claude is rewriting the first cut.');
 }

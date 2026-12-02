@@ -49,6 +49,19 @@ body.busy .btn{opacity:.55;pointer-events:none}
 .muted{color:var(--muted);font-size:15px}
 .var{background:var(--sky);border:1px solid var(--sky2);border-radius:14px;padding:12px;margin:10px 0}
 .var .t{white-space:pre-wrap;margin:8px 0 10px}
+.var.pick{cursor:pointer;display:flex;gap:10px;align-items:flex-start;background:var(--white)}
+.var.pick .tick{flex:none;width:24px;height:24px;border-radius:7px;border:2px solid var(--sky2);display:inline-flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:15px;margin-top:1px}
+.var.pick.on{background:#D9F2E3;border-color:#25704A}
+.var.pick.on .tick{background:#25704A;border-color:#25704A}
+.cmp{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.cmp .col{min-width:0;background:var(--white);border:1.5px solid var(--sky2);border-radius:12px;padding:8px}
+.cmp .col.opt{border-color:var(--coral)}
+.cmp .t{white-space:pre-wrap;overflow-wrap:anywhere;font-size:16px;line-height:1.4}
+.cmp .h{font-size:13px;font-weight:800;color:var(--muted);margin-bottom:6px}
+.cmp .n{font-size:12px;color:var(--muted);margin-top:8px}
+.acts{background:#FFF6E0;border:1.5px solid #F2D58A;border-radius:14px;padding:4px 12px;margin:6px 0}
+.acts.ok{background:#D9F2E3;border-color:#9AD3B2}
+.bul{font-size:16px}
 .q{background:var(--coral-l);border-radius:12px;padding:10px 12px;margin:8px 0}
 nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--white);border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom));z-index:6}
 nav button{flex:1;background:none;border:0;padding:6px 2px;color:var(--muted);font-size:14px;position:relative}
@@ -127,7 +140,7 @@ code{background:var(--sky);padding:1px 6px;border-radius:6px;font-size:15px}
 <div id="dlg" class="dlg" style="display:none"><div class="dlgbox"><div id="dlgmsg"></div><div class="row" style="margin-top:16px;justify-content:flex-end"><button class="btn ghost" id="dlgno">Cancel</button><button class="btn" id="dlgok">OK</button></div></div></div>
 
 <script src="core.js"></script>
-<script src="posts.js?v=21"></script>
+<script src="posts.js?v=22"></script>
 <script>
 const LS = {get(k, d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}}, set(k, v){try{localStorage.setItem(k, JSON.stringify(v))}catch(e){}}, del(k){try{localStorage.removeItem(k)}catch(e){}}};
 const S = {conn: LS.get('dd_conn', null), tab: 'capture', loaded: false, loading: false, open: {}, err: '', stack: [], reader: null, lib: [], docs: {}, pp: {}, pending: {}, savedAt: {}, files: {}, buf: {}, pipe: null, newPost: null, pollUntil: 0};
@@ -341,7 +354,8 @@ function vCapture(){
   const opts = '<option value="none">Nothing, a fresh idea</option>' + shorts.slice(0, 15).map(p => '<option value="' + esc(p.slug) + '">' + esc(snip(p.title, 46)) + '</option>').join('');
   const recent = shorts.slice(0, 6).map(p => '<div class="item tap" data-post="' + esc(p.slug) + '"><div class="tx">' + esc(snip(p.title, 120)) + '</div>' + schip(pstate(p), p) + '</div>').join('');
   return vDashCard() + '<div class="card"><label style="margin-top:0">New idea. Type, or tap the microphone on your keyboard and talk.</label>' +
-    '<textarea id="idea" placeholder="What did you notice, learn or get wrong? Rough is fine. You can also tell Claude what to research, for example find what is happening in India."></textarea>' +
+    '<textarea id="idea" placeholder="Your thought, in your own words. What did you notice, learn or get wrong? Rough is fine. Claude keeps this exactly as you wrote it and writes your first cut from it."></textarea>' +
+    '<label>What should Claude research? (optional)</label>' + ta('new', 'rsch', '', 'For example, find what is happening in India, or check this statistic') +
     '<label>Build on an earlier short post (optional)</label><select id="buildon">' + opts + '</select>' +
     '<div class="row" style="margin-top:14px"><button class="btn" id="save">Start short post</button><button class="btn ghost" onclick="startScout()"' + (scoutBusy() ? ' disabled' : '') + '>' + (scoutBusy() ? 'Finding topics...' : 'Suggest 5 topics') + '</button></div></div>' +
     vScout() +
@@ -455,7 +469,7 @@ $('refresh').onclick = () => load();
 $('mascot').onclick = () => { if(S.conn) disconnect(); };
 /* Self-update. APP_V must match the shell-vN number in sw.js, both are bumped together on every release.
    If the server has a newer release than the one running, reload so a phone never keeps an old copy. */
-const APP_V = 21;
+const APP_V = 22;
 async function checkUpdate(){
   try{
     const t = await (await fetch('sw.js?x=' + Date.now(), {cache: 'no-store'})).text();
